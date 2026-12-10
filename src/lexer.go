@@ -95,15 +95,7 @@ func (l *lexer) splitIntoTokens() ([]Token, error) {
 		if lcounter, ccounter, ok := isWhiteSpace(chStr); ok { // wee skipp the white spaces and check for the result the word before the the space
 			if !isEmpty(result) { // we check when if result isnt ampty so we check for tokens
 				tok, err := check(result, l.line, l.column)
-				
-				//     if err != nil { return tokens, err }
-				//     tokens = append(tokens, tok)
-				// which stopped the WHOLE scan the first time any bad word
-				// showed up. Now we keep the LEXICAL_ERROR token check()
-				// already built, print the error, and keep going. Example:
-				// for "create TABLE ... @@@ FIN", before this change FIN
-				// never showed up in the output after the @@@ error — now
-				// it will.
+
 				tokens = append(tokens, tok)
 				if err != nil {
 					fmt.Println(err)

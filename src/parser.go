@@ -199,37 +199,72 @@ EOF is terminal so we check if top == tok => EOF == EOF => true
 top == EOF and tok == EOF so we accept 
 
 */
-func (p *parser) Parse() error {
-	for len(p.stack) > 0 {
-		top := p.stack[len(p.stack)-1]
-		tok := p.tokens[p.pos].TokenType
 
-		if isItTerminal(top) {
-			if isMatch(Kind(top.ID), tok) {
-				// Accept BEFORE popping: top is EOF-terminal and tok is EOF
-				if isMatch(Kind(top.ID), EOF) && tok == EOF {
-					return nil
-				}
-				p.pop()
-				p.pos++
-			} else {
-				return fmt.Errorf("expected %v, got %v at line %d",
-					Kind(top.ID).String(), tok.String(), p.tokens[p.pos].line)
-			}
-		} else {
-			rhs, err := lookFor(tok, Nonterminal(top.ID))
-			if err != nil {
-				return err
-			}
-			p.pop()
-			p.push(rhs)
-		}
-	}
-	return fmt.Errorf("parse ended without accepting")
+// CREATE Table kdzod;
+func (p *parser) Parse() (*Program, error, []string) {
+    var pr *Program
+    var tks []Token
+    var semanticErrors []string
+
+    for len(p.stack) > 0 {
+        top := p.stack[len(p.stack)-1]
+        tok := p.tokens[p.pos].TokenType
+
+        // Initialize Program
+        if tok == STARTstmt {
+            pr = NewProgram(p.tokens[p.pos+1].Literal)
+        }
+
+        if isItTerminal(top) {
+            if isMatch(Kind(top.ID), tok) {
+
+                // Accept at EOF
+                if tok == EOF {
+                    return pr, nil, semanticErrors
+                }
+
+                // Collect tokens, excluding PROGRAMME declaration
+                if pr != nil && tok != STARTstmt && tok != FINALstmt {
+                    tks = append(tks, p.tokens[p.pos])
+                }
+
+                // Process statement at ';'
+                if tok == FINALstmt && pr != nil && len(tks) > 0 {
+                    errs := pr.woah(tks, p.tokens[p.pos].line)
+
+                    semanticErrors = append(semanticErrors, errs...)
+
+                    tks = tks[:0]
+                }
+
+                p.pop()
+                p.pos++
+
+            } else {
+                return nil, fmt.Errorf(
+                    "expected %v, got %v at line %d",
+                    Kind(top.ID).String(),
+                    tok.String(),
+                    p.tokens[p.pos].line,
+                ), semanticErrors
+            }
+
+        } else {
+            rhs, err := lookFor(tok, Nonterminal(top.ID))
+            if err != nil {
+                return nil, err, semanticErrors
+            }
+
+            p.pop()
+            p.push(rhs)
+        }
+    }
+
+    return nil, fmt.Errorf("parse ended without accepting"), semanticErrors
 }
 
-//--------------- HELPER FUNCTIONS
 
+//--------------- HELPER FUNCTIONS
 
 func createParser(tokens []Token) *parser {
 	return &parser{
@@ -269,8 +304,12 @@ func isMatch(i Kind, ii Kind) bool {
 	return i == ii
 }
 
+
 func main() {
-	source := `PROGRAMME x;`
+	source := `PROGRAMME x;
+CREATE TABLE Etudiant (id INTEGER, nom string[20], age INTEGER, moyenne REAL);
+INSERT INTO Etudiant VALUES (1, 'benali', 21.5, 14.5);
+FIN`
 
 	l := createLexer(source)
 	t, err0 := l.splitIntoTokens()
@@ -278,14 +317,20 @@ func main() {
 		fmt.Println("lexer error:", err0)
 		return
 	}
-
+	fmt.Println(t)
 	p := createParser(t)
-	err := p.Parse()
-	if err != nil {
-		fmt.Println("parser error:", err)
-		return
-	}
+	r, err, semanticErrors := p.Parse()
+    fmt.Printf("Cstmt : %v \n\n", r.Cstsmt)
+    fmt.Printf("Istmt : %v \n\n", r.Istmt)
+    if err != nil {
+        fmt.Println("Syntax error:", err)
+        return
+    }  
 
-	fmt.Println("woah — accepted")
+    fmt.Println("woah — accepted (Valid in syntax)")
+
+    for _, e := range semanticErrors {
+        fmt.Println("Semantic error:", e)
+    }
 }
 
