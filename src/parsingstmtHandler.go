@@ -5,14 +5,13 @@ import (
 	"strconv"
 )
 
-
 func (p *Program) woah(k []Token, line int) []string {
     var errors []string
 
     if len(k) == 0 {
         return errors
     }
-
+    
     switch k[0].TokenType {
 
     case TABLECREATINGstmt:
@@ -111,14 +110,13 @@ func (p *Program) woah(k []Token, line int) []string {
 			vals.Line = line
 			vals.Literal = k[i].Literal
 
-			if tableExists {
+			if tableExists && j < p.LenOf(In.Table) {
 				if b, ok := p.isItCompatible(In.Table, vals, j); !ok {
 					errors = append(errors, fmt.Sprintf(
 						"Type mismatch: expected %v , got %v (%v)",
 						b.String(), vals.Kind.String(), vals.Literal,
 					))
-				}
-				if vals.Kind == I_string {
+				} else if vals.Kind == I_string {
 					s := p.isValid(In.Table, vals, j)
 					if s < len(vals.Literal)-2 {
 						errors = append(errors, fmt.Sprintf(
@@ -152,71 +150,121 @@ func (p *Program) woah(k []Token, line int) []string {
 
 		In.Order = len(p.Cstsmt) + len(p.Istmt) + len(p.Qstmt) + 1
 		p.Istmt = append(p.Istmt, In)
+
+	case SELECTstmt:
+
+		var q Querie
+        //fmt.Printf("\n\nlen(%v) = %v\n\n", k, len(k))
+		if len(k) < 4 {
+			return errors
+		}
+        
+
+		isThereWhere := false
+
+		for i := 4; i < len(k); i++ {
+			if k[i].TokenType == WHEREstmt {
+				isThereWhere = true
+				break
+			}
+		}
+
+		if isThereWhere {
+			var w *Condition
+			var v Value
+
+			if k[1].TokenType == STAR {
+				q.star = true
+				q.Table = k[3].Literal
+				q.Column = []Column{}
+
+				w = &Condition{}
+
+				v = NewValue(k[5].TokenType, k[5].Literal, line)
+				w.Left = v
+
+				v = NewValue(k[7].TokenType, k[7].Literal, line)
+				w.Right = v
+
+				w.Op = k[6].TokenType
+				q.Where = w
+
+			} else {
+				q.star = false
+				q.Column = []Column{}
+
+				var cl Column
+				temp := 0
+				for i := 1; k[i].TokenType != FROMstmt; i++ {
+                    if k[i].TokenType != IDEN {
+                        continue
+                    }
+					temp = i
+					cl.Name = k[i].Literal
+					cl.Type = k[i].TokenType
+					cl.Size = 0
+					q.Column = append(q.Column, cl)
+					cl = Column{}
+				}
+				q.Table = k[temp + 2].Literal
+
+				w = &Condition{}
+
+				v = NewValue(k[temp + 4].TokenType, k[temp + 4].Literal, line)
+				w.Left = v
+
+				v = NewValue(k[temp + 6].TokenType, k[temp + 6].Literal, line)
+				w.Right = v
+
+				w.Op = k[temp + 5].TokenType
+				q.Where = w
+
+			}
+
+		} else {
+			if k[1].TokenType == STAR {
+				q.star = true
+				q.Table = k[3].Literal
+				q.Column = []Column{}
+			} else {
+				q.star = false
+				q.Table = k[len(k) - 1].Literal
+				q.Column = []Column{}
+				var cl Column
+				for i := 1; k[i].TokenType != FROMstmt; i++ {
+                    if k[i].TokenType != IDEN {
+                        continue
+                    }
+					cl.Name = k[i].Literal
+					cl.Type = k[i].TokenType
+					cl.Size = 0
+					q.Column = append(q.Column, cl)
+					cl = Column{}
+				}
+				q.Where = nil
+			}
+		}
+
+		q.Line = line
+		q.Order = len(p.Cstsmt) + len(p.Istmt) + len(p.Qstmt) + 1
+		if ok := p.isTheTableThereToQuerieTo(q); !ok {
+			errors = append(errors, fmt.Sprintf(
+				"Table '%v' doesn't exist. Create the table before Apllying any Querie to it. line %v",
+				q.Table, line,
+			))
+		} else {
+			for _, name := range p.missingColumns(q.Column, q.Table) {
+				errors = append(errors, fmt.Sprintf(
+					"IDEN or Column '%v' doesn't exist. line : %v",
+					name, line,
+				))
+			}
+			errors = append(errors, p.checkWhere(q, line)...)
+
+			p.Qstmt = append(p.Qstmt, q)
+		}
+        
 	}
 
 	return errors
-}
-
-
-func (p *Program) parseSelect(k []Token, line int) {
-	var q Querie
-
-	if len(k) < 5 {
-		return
-	}
-
-	isThereWhere := false
-
-	for i := 4; i < len(k); i++ {
-		if k[i].TokenType == WHEREstmt {
-			isThereWhere = true
-			break
-		}
-	}
-
-	if isThereWhere {
-		var w *Condition
-		var v Value
-
-		if k[1].TokenType == STAR {
-			q.star = true
-			q.Table = k[3].Literal
-			q.Column = []Column{}
-
-			w = &Condition{}
-
-			v = NewValue(k[5].TokenType, k[5].Literal, line)
-			w.Left = v
-
-			v = NewValue(k[7].TokenType, k[7].Literal, line)
-			w.Right = v
-
-			w.Op = k[6].TokenType
-			q.Where = w
-
-		} else {
-			q.star = false
-			q.Table = k[3].Literal
-			q.Column = []Column{}
-
-			// TODO: Parse selected columns.
-		}
-
-	} else {
-		if k[1].TokenType == STAR {
-			q.star = true
-			q.Table = k[3].Literal
-			q.Column = []Column{}
-		} else {
-			q.star = false
-			q.Table = k[3].Literal
-			q.Column = []Column{}
-
-			// TODO: Parse selected columns.
-		}
-	}
-
-	q.Line = line
-	q.Order = len(p.Cstsmt) + len(p.Istmt) + len(p.Qstmt) + 1
-	p.Qstmt = append(p.Qstmt, q)
 }
